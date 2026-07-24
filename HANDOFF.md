@@ -860,10 +860,22 @@ longer the default entry point).
    untracked through the whole build-out, per the note above) since it's now
    the actual shipping product, not an in-progress side effort.
 
-Released as `v2.0.0` via `gh release create`, installer attached as
-`GST-Reconciliation-Tool-Setup.exe`. Stable download link (auto-updates to
-latest release, no docs changes needed):
+Released as `v2.0.0` via `gh release create`
+(https://github.com/BharadwajYellapragada/gst_recon_tool/releases/tag/v2.0.0),
+installer attached as `GST-Reconciliation-Tool-Setup.exe` (43.3 MB). Code
+pushed to `origin/master` first (commit `5606061`) so the release tag lines
+up with the shipped source. Stable download link (auto-updates to latest
+release, no docs changes needed) checked with a real `curl -L` and confirmed
+`200`:
 `https://github.com/BharadwajYellapragada/gst_recon_tool/releases/latest/download/GST-Reconciliation-Tool-Setup.exe`
+
+This is the first-ever installer build of the webapp UI — previously only
+the Tkinter app had ever been packaged/shipped. Treat the next bug report
+against the installed app with that in mind (i.e. don't assume prior
+installer-level testing exists for pywebview-specific packaging issues like
+WebView2 runtime availability on a clean machine, multi-window behavior
+outside a dev environment, etc. — only the dev-mode `python main.py` path
+and this one frozen-exe smoke test have been verified so far).
 
 ### Deferred: broader app redesign discussion
 
