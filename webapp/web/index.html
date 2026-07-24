@@ -1,0 +1,937 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GST Reconciliation Tool</title>
+<script>
+// Applied before first paint so an explicit saved theme doesn't flash the
+// system-default theme for a frame; app.js's toggleTheme() keeps this in sync.
+try {
+  var _t = localStorage.getItem('theme');
+  if (_t === 'light' || _t === 'dark') document.documentElement.setAttribute('data-theme', _t);
+} catch (e) {}
+</script>
+<link rel="stylesheet" href="css/app.css">
+<script>
+window.addEventListener('error', e => { window.__lastError = (e.message || '') + ' @ ' + (e.filename || '') + ':' + (e.lineno || ''); });
+window.addEventListener('unhandledrejection', e => { window.__lastError = 'unhandled rejection: ' + (e.reason && e.reason.stack || e.reason); });
+</script>
+<script src="js/icons.js"></script>
+<script defer src="js/alpine.min.js"></script>
+</head>
+<body>
+
+<div x-data="appState()" x-init="init()" x-cloak>
+
+  <!-- ---------------- loading ---------------- -->
+  <template x-if="screen === 'loading'">
+    <div class="center-screen">
+      <div class="spinner"></div>
+    </div>
+  </template>
+
+  <!-- ---------------- activation ---------------- -->
+  <template x-if="screen === 'activation'">
+    <div class="center-screen">
+      <div class="auth-card">
+        <h1>Activate GST Reconciliation Tool</h1>
+        <p class="muted text-sm" style="margin-bottom:20px">
+          This copy hasn't been activated on this computer yet. Send the machine ID below to
+          whoever gave you this software; they'll send back an activation key to paste in below.
+        </p>
+
+        <div class="field">
+          <label>This computer's Machine ID</label>
+          <div class="input-group">
+            <input class="input" type="text" :value="fingerprint" readonly>
+            <button class="btn btn-secondary btn-icon" @click="copyFingerprint()" title="Copy">
+              <span x-html="icon('copy')"></span>
+            </button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Activation Key</label>
+          <input class="input" type="text" x-model="activationKey" @keydown.enter="submitActivation()"
+                 x-ref="activationInput" placeholder="Paste the key you were given">
+        </div>
+
+        <div class="error-text" x-text="activationError"></div>
+
+        <div style="display:flex; justify-content:flex-end">
+          <button class="btn btn-primary" @click="submitActivation()" :disabled="busy">
+            <span x-show="busy" class="spinner"></span>
+            <span>Activate</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <!-- ---------------- login / PIN setup ---------------- -->
+  <template x-if="screen === 'login'">
+    <div class="center-screen">
+      <div class="auth-card">
+        <h1>GST Reconciliation Tool</h1>
+
+        <template x-if="needsPinSetup">
+          <p class="muted text-sm" style="margin-bottom:20px">
+            First run on this machine — set a PIN to protect your data. This PIN is required every
+            time the app opens, and cannot be recovered if forgotten (see vendor support for a reset).
+          </p>
+        </template>
+        <template x-if="!needsPinSetup">
+          <p class="muted text-sm" style="margin-bottom:20px">Enter your PIN to unlock this client's data.</p>
+        </template>
+
+        <div class="field">
+          <label x-text="needsPinSetup ? 'New PIN' : 'PIN'"></label>
+          <input class="input" type="password" x-model="pin" x-ref="pinInput"
+                 @keydown.enter="needsPinSetup ? $refs.pinConfirmInput?.focus() : submitLogin()">
+        </div>
+
+        <template x-if="needsPinSetup">
+          <div class="field">
+            <label>Confirm PIN</label>
+            <input class="input" type="password" x-model="pinConfirm" x-ref="pinConfirmInput"
+                   @keydown.enter="submitLogin()">
+          </div>
+        </template>
+
+        <template x-if="needsPinSetup">
+          <div class="field">
+            <label>App Theme</label>
+            <div class="theme-choice">
+              <button type="button" class="theme-choice-btn" :class="{active: !isDark}" @click="setTheme('light')">
+                <span x-html="icon('sun')"></span> Light
+              </button>
+              <button type="button" class="theme-choice-btn" :class="{active: isDark}" @click="setTheme('dark')">
+                <span x-html="icon('moon')"></span> Dark
+              </button>
+            </div>
+          </div>
+        </template>
+
+        <div class="error-text" x-text="loginError"></div>
+
+        <div style="display:flex; justify-content:flex-end">
+          <button class="btn btn-primary" @click="submitLogin()" :disabled="busy">
+            <span x-show="busy" class="spinner"></span>
+            <span x-text="needsPinSetup ? 'Set PIN and continue' : 'Unlock'"></span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <!-- ---------------- main: client picker (home) ---------------- -->
+  <template x-if="screen === 'main' && !selectedClientId">
+    <div class="client-picker">
+      <div class="picker-header">
+        <div class="picker-brand">
+          <img src="icons/logo.png" alt="">
+          <div>
+            <div class="name">GST Reconciliation Tool</div>
+            <div class="tagline">Purchase &amp; Notes Reconciliation</div>
+          </div>
+        </div>
+        <div class="picker-actions">
+          <input class="input picker-search" type="text" placeholder="Search clients..." x-model="clientSearch">
+          <button class="btn btn-ghost btn-icon btn-sm" @click="toggleTheme()" :title="isDark ? 'Switch to light mode' : 'Switch to dark mode'">
+            <span x-html="icon(isDark ? 'sun' : 'moon')"></span>
+          </button>
+          <button class="btn btn-ghost btn-icon btn-sm" @click="openInfoDrawer()" title="What's New &amp; User Guide">
+            <span x-html="icon('info')"></span>
+          </button>
+          <button class="btn btn-secondary btn-sm" @click="openManageClients()">
+            <span x-html="icon('settings')"></span> Manage Clients
+          </button>
+          <button class="btn btn-primary btn-sm" @click="openManageClients()">
+            <span x-html="icon('plus')"></span> Add Client
+          </button>
+        </div>
+      </div>
+
+      <template x-if="filteredClients.length === 0">
+        <div class="empty-state" style="padding:80px 20px">
+          <span x-html="icon('users')"></span>
+          <div>No clients yet — add your first one to get started.</div>
+          <button class="btn btn-primary" style="margin-top:8px" @click="openManageClients()">
+            <span x-html="icon('plus')"></span> Add Client
+          </button>
+        </div>
+      </template>
+
+      <div class="client-grid">
+        <template x-for="c in filteredClients" :key="c.id">
+          <div class="client-card" :class="{open: openClientIds.includes(c.id)}" @click="pickClient(c.id)">
+            <button class="btn btn-ghost btn-icon btn-sm client-card-open-window" @click.stop="openClientInNewWindow(c.id)" title="Open in new window">
+              <span x-html="icon('externalLink')"></span>
+            </button>
+            <div class="avatar avatar-lg" :style="{background: avatarColor(c.id)}" x-text="initials(c.name)"></div>
+            <div class="client-card-name" x-text="c.name"></div>
+            <div class="client-card-gstin" x-text="c.gstin || 'No GSTIN on file'"></div>
+            <div class="client-card-open-badge" x-show="openClientIds.includes(c.id)">Open in another window</div>
+          </div>
+        </template>
+      </div>
+    </div>
+  </template>
+
+  <!-- ---------------- main: client workspace ---------------- -->
+  <template x-if="screen === 'main' && selectedClientId">
+    <div class="app-shell">
+      <div class="app-body">
+
+        <!-- sidebar: uploads + history, scoped to the selected client -->
+        <div class="sidebar">
+          <div class="sidebar-brand">
+            <img src="icons/logo.png" alt="">
+            <div>
+              <div class="name">GST Reconciliation Tool</div>
+              <div class="tagline">Purchase &amp; Notes Reconciliation</div>
+            </div>
+          </div>
+
+          <button class="btn btn-ghost btn-sm back-to-clients" @click="backToClients()"
+                  :title="wasOpenedForSpecificClient ? 'Switch to the window showing all clients' : 'Back to all clients'">
+            <span class="icon-rotate-90" x-html="icon('chevronDown')"></span> All Clients
+          </button>
+
+          <div class="divider"></div>
+
+          <div class="upload-section">
+            <button class="upload-btn type-gstr2a" :disabled="uploading.gstr2a" @click="uploadGstr2a()">
+              <span class="upload-btn-icon">
+                <span x-show="!uploading.gstr2a" x-html="icon('upload')"></span>
+                <span x-show="uploading.gstr2a" class="spinner spinner-dark"></span>
+              </span>
+              <span class="upload-btn-text">
+                <span class="upload-btn-title">GSTR-2A/2B</span>
+                <span class="upload-btn-sub">From the GST portal</span>
+              </span>
+            </button>
+            <button class="upload-btn type-purchase" :disabled="uploading.purchase" @click="uploadPurchase()">
+              <span class="upload-btn-icon">
+                <span x-show="!uploading.purchase" x-html="icon('upload')"></span>
+                <span x-show="uploading.purchase" class="spinner spinner-dark"></span>
+              </span>
+              <span class="upload-btn-text">
+                <span class="upload-btn-title">Purchase Register</span>
+                <span class="upload-btn-sub">Monthly or full-year file</span>
+              </span>
+            </button>
+            <button class="upload-btn type-credit" :disabled="uploading.credit" @click="uploadNote('credit')">
+              <span class="upload-btn-icon">
+                <span x-show="!uploading.credit" x-html="icon('upload')"></span>
+                <span x-show="uploading.credit" class="spinner spinner-dark"></span>
+              </span>
+              <span class="upload-btn-text">
+                <span class="upload-btn-title">Credit Note Register</span>
+                <span class="upload-btn-sub">From Tally</span>
+              </span>
+            </button>
+            <button class="upload-btn type-debit" :disabled="uploading.debit" @click="uploadNote('debit')">
+              <span class="upload-btn-icon">
+                <span x-show="!uploading.debit" x-html="icon('upload')"></span>
+                <span x-show="uploading.debit" class="spinner spinner-dark"></span>
+              </span>
+              <span class="upload-btn-text">
+                <span class="upload-btn-title">Debit Note Register</span>
+                <span class="upload-btn-sub">From Tally</span>
+              </span>
+            </button>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="history-accordion">
+            <button class="history-toggle" :class="{expanded: historyExpanded}" @click="toggleHistory()">
+              <span x-html="icon('history')"></span>
+              <span>History</span>
+              <span x-html="icon('chevronDown')" class="chevron"></span>
+            </button>
+            <template x-if="historyExpanded">
+              <div class="history-list">
+                <template x-if="historyLoading">
+                  <div class="empty-state" style="padding:16px 4px"><span class="spinner spinner-dark"></span></div>
+                </template>
+                <template x-if="!historyLoading && historyItems.length === 0">
+                  <div class="faint text-sm" style="padding:8px 4px">Nothing uploaded yet.</div>
+                </template>
+                <template x-for="item in historyItems" :key="item.kind + ':' + item.id">
+                  <div class="history-item">
+                    <span class="history-item-icon" :class="'type-' + item.kind">
+                      <span x-html="icon('upload')"></span>
+                    </span>
+                    <div class="history-item-info">
+                      <div class="history-item-name" :title="item.filename" x-text="item.filename"></div>
+                      <div class="history-item-meta" x-text="item.uploaded_at + ' · ' + item.detail"></div>
+                      <template x-if="item.kind === 'gstr2a'">
+                        <div class="history-item-meta">
+                          <template x-if="item.generation_date">
+                            <span x-text="'Generated ' + item.generation_date"></span>
+                          </template>
+                          <template x-if="!item.generation_date">
+                            <span class="link-btn" @click.stop="openGenDateDialog([{snapshot_id:item.id, filename:item.filename, current:''}])">Set generation date</span>
+                          </template>
+                        </div>
+                      </template>
+                    </div>
+                    <template x-if="historyDeleteConfirm !== item.kind + ':' + item.id">
+                      <div class="history-item-actions">
+                        <button class="btn btn-ghost btn-icon btn-sm" title="Download" @click.stop="downloadHistoryItem(item)">
+                          <span x-html="icon('download')"></span>
+                        </button>
+                        <button class="btn btn-ghost btn-icon btn-sm" title="Delete" @click.stop="historyDeleteConfirm = item.kind + ':' + item.id">
+                          <span x-html="icon('trash')"></span>
+                        </button>
+                      </div>
+                    </template>
+                    <template x-if="historyDeleteConfirm === item.kind + ':' + item.id">
+                      <div class="history-item-actions">
+                        <button class="btn btn-ghost btn-icon btn-sm" title="Cancel" @click.stop="historyDeleteConfirm = null">
+                          <span x-html="icon('x')"></span>
+                        </button>
+                        <button class="btn btn-danger btn-icon btn-sm" title="Confirm delete" @click.stop="deleteHistoryItem(item)">
+                          <span x-html="icon('check')"></span>
+                        </button>
+                      </div>
+                    </template>
+                  </div>
+                </template>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- main content -->
+        <div class="main">
+          <div class="main-header">
+            <div>
+              <div class="client-name" x-text="selectedClient?.name"></div>
+              <template x-if="selectedClient?.gstin">
+                <div class="client-gstin" x-text="'GSTIN ' + selectedClient.gstin"></div>
+              </template>
+              <template x-if="!selectedClient?.gstin">
+                <div class="client-gstin assign-link" @click="openSettingsDrawer()">Assign GST number to display</div>
+              </template>
+            </div>
+            <div class="header-actions">
+              <button class="btn btn-ghost btn-icon btn-sm" @click="toggleTheme()" :title="isDark ? 'Switch to light mode' : 'Switch to dark mode'">
+                <span x-html="icon(isDark ? 'sun' : 'moon')"></span>
+              </button>
+              <button class="btn btn-ghost btn-icon btn-sm" @click="openSettingsDrawer()" title="Client Settings">
+                <span x-html="icon('settings')"></span>
+              </button>
+              <button class="btn btn-ghost btn-icon btn-sm" @click="openInfoDrawer()" title="What's New &amp; User Guide">
+                <span x-html="icon('info')"></span>
+              </button>
+              <button class="btn btn-ghost btn-icon btn-sm notif-bell-btn" @click="openNotifDrawer()" title="Things that need your attention">
+                <span x-html="icon('bell')"></span>
+                <span class="notif-badge" x-show="totalConflicts > 0" x-text="totalConflicts > 9 ? '9+' : totalConflicts"></span>
+              </button>
+            </div>
+          </div>
+
+          <div class="content">
+            <div class="content-inner">
+
+              <div class="card">
+                <div class="card-title-row">
+                  <span x-html="icon('scale')"></span>
+                  <div class="card-title">Generate New Report</div>
+                </div>
+                <div class="card-desc">
+                  Reconciles the selected financial year's Purchase Register against your uploaded
+                  GSTR-2A/2B data (and Credit/Debit Note Registers against GSTR-2B B2B-CDNR), then saves
+                  a formatted Excel report.
+                </div>
+                <template x-if="availableFys.length === 0">
+                  <div class="faint text-sm">Upload at least one Purchase Register file first.</div>
+                </template>
+                <template x-if="availableFys.length > 0">
+                  <div style="display:flex; align-items:flex-end; gap:10px; flex-wrap:wrap">
+                    <div class="field" style="margin-bottom:0">
+                      <label>Financial Year</label>
+                      <select class="input" style="width:160px" x-model="selectedFy">
+                        <template x-for="fy in availableFys" :key="fy">
+                          <option :value="fy" x-text="'FY ' + fy"></option>
+                        </template>
+                      </select>
+                    </div>
+                    <button class="btn btn-primary" :disabled="generatingReport" @click="generateReport()">
+                      <span x-show="generatingReport" class="spinner"></span>
+                      <span>Generate Report</span>
+                    </button>
+                  </div>
+                </template>
+
+                <template x-if="reportSummary">
+                  <div class="report-summary">
+                    <div class="kv"><span class="k">Matched clean</span><span x-text="reportSummary.matched_clean"></span></div>
+                    <div class="kv"><span class="k">Value/tax mismatches</span><span x-text="reportSummary.value_tax_mismatches"></span></div>
+                    <div class="kv"><span class="k">Probable matches</span><span x-text="reportSummary.probable_matches"></span></div>
+                    <div class="kv"><span class="k">Only in GSTR-2A</span><span x-text="reportSummary.only_in_gstr2a"></span></div>
+                    <div class="kv"><span class="k">Only in Purchase Register</span><span x-text="reportSummary.only_in_purchase_register"></span></div>
+                    <div class="kv" x-show="reportSummary.pending_conflicts"><span class="k">Pending conflicts (excluded)</span><span x-text="reportSummary.pending_conflicts"></span></div>
+                  </div>
+                </template>
+              </div>
+
+              <div class="card" style="margin-bottom:0">
+                <div class="card-title-row">
+                  <span x-html="icon('reports')"></span>
+                  <div class="card-title">Past Generated Reports</div>
+                </div>
+
+                <template x-if="pastReports.length > 0">
+                  <div class="report-controls">
+                    <input class="input" type="text" placeholder="Search reports..." x-model="reportSearch">
+                    <select class="input" x-model="reportSort">
+                      <option value="date_desc">Newest first</option>
+                      <option value="date_asc">Oldest first</option>
+                      <option value="name_asc">Name (A–Z)</option>
+                      <option value="name_desc">Name (Z–A)</option>
+                    </select>
+                  </div>
+                </template>
+
+                <template x-if="reportsLoading">
+                  <div class="empty-state" style="padding:30px 10px"><span class="spinner spinner-dark"></span></div>
+                </template>
+                <template x-if="!reportsLoading && pastReports.length === 0">
+                  <div class="empty-state" style="padding:30px 10px">
+                    <span x-html="icon('reports')"></span>
+                    <span class="text-sm">No reports generated yet for this client.</span>
+                  </div>
+                </template>
+                <template x-if="!reportsLoading && pastReports.length > 0 && filteredSortedReports.length === 0">
+                  <div class="empty-state" style="padding:30px 10px">
+                    <span x-html="icon('search')"></span>
+                    <span class="text-sm">No reports match your search.</span>
+                  </div>
+                </template>
+
+                <template x-if="!reportsLoading && filteredSortedReports.length > 0">
+                  <div class="report-grid">
+                    <template x-for="r in filteredSortedReports" :key="r.run_id">
+                      <div class="report-card" :class="{unavailable: !r.file_exists}" @click="handleReportCardClick(r)"
+                           :title="r.file_exists ? 'Click to open' : 'File no longer exists at its saved location'">
+                        <div class="report-card-menu" @click.stop>
+                          <button class="btn btn-ghost btn-icon btn-sm" @click="reportMenuOpenId = (reportMenuOpenId === r.run_id ? null : r.run_id)">
+                            <span x-html="icon('moreVertical')"></span>
+                          </button>
+                          <div class="report-card-menu-dropdown" x-show="reportMenuOpenId === r.run_id" @click.outside="reportMenuOpenId = null" x-cloak>
+                            <div class="report-card-menu-item" @click="reportMenuOpenId = null; startRenameReport(r)">
+                              <span x-html="icon('edit')"></span> Edit name
+                            </div>
+                            <div class="report-card-menu-item danger" @click="reportMenuOpenId = null; reportDeleteConfirm = r.run_id">
+                              <span x-html="icon('trash')"></span> Delete
+                            </div>
+                          </div>
+                        </div>
+
+                        <div class="report-card-top">
+                          <span class="report-card-icon" x-html="icon('fileSpreadsheet')"></span>
+                          <div style="min-width:0; flex:1">
+                            <template x-if="renamingReportId !== r.run_id">
+                              <div class="report-card-name" :title="reportFilename(r.report_path)" x-text="reportDisplayName(r.report_path)"></div>
+                            </template>
+                            <template x-if="renamingReportId === r.run_id">
+                              <div class="rename-row" @click.stop>
+                                <input class="input" type="text" x-model="renameValue"
+                                       @keydown.enter="saveRenameReport(r)" @keydown.escape="cancelRenameReport()" x-ref="renameInput">
+                                <button class="btn btn-ghost btn-icon btn-sm" @click="saveRenameReport(r)" title="Save">
+                                  <span x-html="icon('save')"></span>
+                                </button>
+                                <button class="btn btn-ghost btn-icon btn-sm" @click="cancelRenameReport()" title="Cancel">
+                                  <span x-html="icon('x')"></span>
+                                </button>
+                              </div>
+                            </template>
+                            <div class="report-card-counts" @click.stop
+                                 :title="'Mismatches: ' + (r.summary.value_tax_mismatches || 0) + ' · Probable: ' + (r.summary.probable_matches || 0) + ' · Matched: ' + (r.summary.matched_clean || 0)">
+                              <span class="count-chip red" x-show="r.summary.value_tax_mismatches" x-text="r.summary.value_tax_mismatches"></span>
+                              <span class="count-chip amber" x-show="r.summary.probable_matches" x-text="r.summary.probable_matches"></span>
+                              <span class="count-chip green" x-show="r.summary.matched_clean" x-text="r.summary.matched_clean"></span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <template x-if="reportDeleteConfirm === r.run_id">
+                          <div class="inline-confirm" @click.stop>
+                            <span x-html="icon('alertTriangle')"></span>
+                            <div class="text-sm" style="flex:1">Delete this report?</div>
+                            <button class="btn btn-secondary btn-sm" @click="reportDeleteConfirm = null">Cancel</button>
+                            <button class="btn btn-danger btn-sm" @click="deleteReport(r)">Delete</button>
+                          </div>
+                        </template>
+
+                        <div class="report-card-footer">
+                          <span x-text="r.run_at"></span>
+                          <span x-text="'FY ' + r.fy_label"></span>
+                        </div>
+                      </div>
+                    </template>
+                  </div>
+                </template>
+              </div>
+
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <!-- ---------------- Manage Clients modal ---------------- -->
+  <template x-if="showManageClients">
+    <div class="modal-overlay" @click.self="showManageClients = false">
+      <div class="modal modal-lg">
+        <div class="modal-header">
+          <h2>Manage Clients</h2>
+          <button class="btn btn-ghost btn-icon" @click="showManageClients = false"><span x-html="icon('x')"></span></button>
+        </div>
+        <div class="modal-body">
+
+          <div class="mc-add-row">
+            <div class="mc-add-fields-row">
+              <div class="field">
+                <label>Client / Business Name*</label>
+                <input class="input" type="text" x-model="mcNewName" @keydown.enter="submitAddClientMc()">
+              </div>
+              <div class="field">
+                <label>GSTIN (optional)</label>
+                <input class="input" type="text" x-model="mcNewGstin" @keydown.enter="submitAddClientMc()">
+              </div>
+            </div>
+            <div class="field">
+              <label>Default Report Location (optional)</label>
+              <div class="report-dir-row">
+                <input class="input" type="text" x-model="mcNewReportDir"
+                       placeholder="Generated reports for this client save here automatically"
+                       @keydown.enter="submitAddClientMc()">
+                <button class="btn btn-secondary btn-sm" @click="pickReportDir('new')">
+                  <span x-html="icon('folder')"></span> Browse...
+                </button>
+              </div>
+            </div>
+            <div style="display:flex; justify-content:flex-end">
+              <button class="btn btn-primary" @click="submitAddClientMc()">
+                <span x-html="icon('plus')"></span> Add
+              </button>
+            </div>
+          </div>
+          <div class="error-text" x-show="mcAddError" x-text="mcAddError" style="margin-top:-10px"></div>
+
+          <template x-if="clients.length === 0">
+            <div class="empty-state" style="padding:30px 10px">
+              <span x-html="icon('users')"></span>
+              <span class="text-sm">No clients yet — add your first one above.</span>
+            </div>
+          </template>
+
+          <div class="mc-list">
+            <template x-for="c in clients" :key="c.id">
+              <div class="mc-row">
+                <!-- normal row -->
+                <template x-if="mcEditingId !== c.id">
+                  <template x-if="mcConfirmDeleteId !== c.id">
+                    <div style="display:flex; align-items:center; gap:12px; flex:1; min-width:0">
+                      <div class="avatar avatar-md" :style="{background: avatarColor(c.id)}" x-text="initials(c.name)"></div>
+                      <div class="mc-row-info">
+                        <div class="mc-row-name" x-text="c.name"></div>
+                        <div class="mc-row-gstin" x-text="c.gstin || 'No GSTIN on file'"></div>
+                        <div class="mc-row-dir" x-show="c.default_report_dir" :title="c.default_report_dir">
+                          <span x-html="icon('folder')"></span>
+                          <span x-text="c.default_report_dir"></span>
+                        </div>
+                      </div>
+                      <div class="mc-row-actions">
+                        <button class="btn btn-ghost btn-icon btn-sm" @click="startEditClient(c)" title="Edit">
+                          <span x-html="icon('edit')"></span>
+                        </button>
+                        <button class="btn btn-ghost btn-icon btn-sm" @click="askDeleteClient(c.id)" title="Delete">
+                          <span x-html="icon('trash')"></span>
+                        </button>
+                      </div>
+                    </div>
+                  </template>
+                  <!-- delete confirm, inline -->
+                  <template x-if="mcConfirmDeleteId === c.id">
+                    <div style="display:flex; align-items:center; gap:12px; flex:1">
+                      <span x-html="icon('alertTriangle')" style="color:var(--red-500); flex:0 0 auto"></span>
+                      <div class="text-sm" style="flex:1">
+                        Permanently delete <strong x-text="c.name"></strong> and all its stored data
+                        (snapshots, uploads, reconciliation history)?
+                      </div>
+                      <button class="btn btn-secondary btn-sm" @click="cancelDeleteClient()">Cancel</button>
+                      <button class="btn btn-danger btn-sm" @click="doDeleteClient(c.id)">Delete</button>
+                    </div>
+                  </template>
+                </template>
+
+                <!-- edit row -->
+                <template x-if="mcEditingId === c.id">
+                  <div style="flex:1">
+                    <div class="mc-edit-fields">
+                      <div class="avatar avatar-md" :style="{background: avatarColor(c.id)}" x-text="initials(mcEditName)"></div>
+                      <input class="input" type="text" x-model="mcEditName" placeholder="Client name"
+                             @keydown.enter="saveEditClient()" @keydown.escape="cancelEditClient()">
+                      <input class="input" type="text" x-model="mcEditGstin" placeholder="GSTIN (optional)"
+                             @keydown.enter="saveEditClient()" @keydown.escape="cancelEditClient()">
+                      <button class="btn btn-ghost btn-icon btn-sm" @click="saveEditClient()" title="Save">
+                        <span x-html="icon('save')"></span>
+                      </button>
+                      <button class="btn btn-ghost btn-icon btn-sm" @click="cancelEditClient()" title="Cancel">
+                        <span x-html="icon('x')"></span>
+                      </button>
+                    </div>
+                    <div class="mc-edit-dir-row">
+                      <input class="input" type="text" x-model="mcEditReportDir"
+                             placeholder="Default report location (optional)"
+                             @keydown.enter="saveEditClient()" @keydown.escape="cancelEditClient()">
+                      <button class="btn btn-secondary btn-sm" @click="pickReportDir('edit')">
+                        <span x-html="icon('folder')"></span> Browse...
+                      </button>
+                    </div>
+                    <div class="error-text" x-show="mcEditError" x-text="mcEditError"></div>
+                  </div>
+                </template>
+              </div>
+            </template>
+          </div>
+
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" @click="showManageClients = false">Close</button>
+        </div>
+      </div>
+    </div>
+  </template>
+
+
+  <!-- ---------------- generation date modal ---------------- -->
+  <template x-if="showGenDate">
+    <div class="modal-overlay" @click.self="showGenDate = false">
+      <div class="modal">
+        <div class="modal-header">
+          <h2>Set Portal Generation Date</h2>
+          <button class="btn btn-ghost btn-icon" @click="showGenDate = false"><span x-html="icon('x')"></span></button>
+        </div>
+        <div class="modal-body">
+          <p class="muted text-sm" style="margin-top:0">
+            These file(s) don't include a portal generation date (the export didn't carry a "Read me"
+            sheet). Enter it if you know it — format DD/MM/YYYY, or use the quick buttons — or leave
+            blank to keep showing n/a.
+          </p>
+          <div class="gen-date-rows">
+            <template x-for="row in genDateRows" :key="row.snapshot_id">
+              <div class="gen-date-row">
+                <div class="gen-date-file text-sm" x-text="row.filename" :title="row.filename"></div>
+                <input class="input" type="text" x-model="row.value" placeholder="DD/MM/YYYY" style="width:110px">
+                <button class="btn btn-secondary btn-sm" @click="row.value = genDateToday">Today</button>
+                <button class="btn btn-secondary btn-sm" @click="row.value = genDateYesterday">Yesterday</button>
+              </div>
+            </template>
+          </div>
+          <div class="error-text" x-show="genDateError" x-text="genDateError"></div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-secondary" @click="showGenDate = false">Skip</button>
+          <button class="btn btn-primary" @click="saveGenDates()" :disabled="busy">
+            <span x-show="busy" class="spinner"></span>
+            <span>Save</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <!-- ---------------- right-side drawer (notifications / info) ---------------- -->
+  <!-- Always rendered (not x-if) so the slide/fade transitions can actually
+       animate instead of just popping in and out. -->
+  <div class="drawer-backdrop" :class="{show: rightDrawer !== null}" @click="closeDrawer()"></div>
+  <div class="right-drawer" :class="{open: rightDrawer !== null}">
+    <div class="right-drawer-header">
+      <h2 x-text="rightDrawer === 'notifications' ? 'Notifications' : rightDrawer === 'settings' ? 'Client Settings' : 'Info'"></h2>
+      <button class="btn btn-ghost btn-icon" @click="closeDrawer()"><span x-html="icon('x')"></span></button>
+    </div>
+    <div class="right-drawer-body">
+
+      <template x-if="rightDrawer === 'notifications'">
+        <div>
+          <div class="drawer-tabs">
+            <div class="drawer-tab" :class="{active: notifTab === 'conflicts'}" @click="notifTab = 'conflicts'">
+              Conflicts<template x-if="totalConflicts > 0"><span x-text="' (' + totalConflicts + ')'"></span></template>
+            </div>
+            <div class="drawer-tab" :class="{active: notifTab === 'messages'}" @click="notifTab = 'messages'">Messages</div>
+          </div>
+
+          <template x-if="notifTab === 'messages'">
+            <div>
+              <template x-if="notifMessages.length === 0">
+                <div class="empty-state" style="padding:30px 10px">
+                  <span x-html="icon('info')"></span>
+                  <span class="text-sm">No messages yet this session.</span>
+                </div>
+              </template>
+              <template x-for="m in notifMessages" :key="m.id">
+                <div class="notif-message" :class="m.type">
+                  <span x-html="icon(m.type === 'success' ? 'check' : m.type === 'error' ? 'alertTriangle' : 'info')"></span>
+                  <div style="flex:1; min-width:0">
+                    <div class="notif-message-text" x-text="m.message"></div>
+                    <div class="notif-message-time" x-text="m.time"></div>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </template>
+
+          <template x-if="notifTab === 'conflicts'">
+            <div>
+          <template x-if="notifLoading">
+            <div class="empty-state" style="padding:30px 10px"><span class="spinner spinner-dark"></span></div>
+          </template>
+
+          <template x-if="!notifLoading && totalConflicts === 0">
+            <div class="empty-state" style="padding:30px 10px">
+              <span x-html="icon('check')"></span>
+              <span class="text-sm">You're all caught up — no pending conflicts.</span>
+            </div>
+          </template>
+
+          <template x-if="!notifLoading && notifConflicts.purchase.length > 0">
+            <div class="conflict-group">
+              <div class="conflict-group-header">
+                <span x-text="'Purchase Register Conflicts (' + notifConflicts.purchase.length + ')'"></span>
+                <div class="conflict-group-bulk">
+                  <span class="link-btn" @click="bulkConfirm = {entity: 'purchase', action: 'overwrite'}">Overwrite all</span>
+                  <span class="link-btn" @click="bulkConfirm = {entity: 'purchase', action: 'ignore'}">Ignore all</span>
+                </div>
+              </div>
+              <template x-if="bulkConfirm && bulkConfirm.entity === 'purchase'">
+                <div class="inline-confirm">
+                  <span x-html="icon('alertTriangle')"></span>
+                  <div class="text-sm" style="flex:1">
+                    <span x-text="bulkConfirm.action === 'overwrite' ? 'Overwrite' : 'Ignore'"></span>
+                    all <strong x-text="notifConflicts.purchase.length"></strong> purchase conflicts?
+                  </div>
+                  <button class="btn btn-secondary btn-sm" @click="bulkConfirm = null">Cancel</button>
+                  <button class="btn btn-primary btn-sm" @click="resolveAllGroup('purchase', bulkConfirm.action)">Confirm</button>
+                </div>
+              </template>
+              <template x-for="row in notifConflicts.purchase" :key="row.id">
+                <div class="conflict-card">
+                  <div class="conflict-card-top">
+                    <span class="conflict-card-ref" x-text="row.ref_no"></span>
+                    <span class="conflict-card-particulars" x-text="row.particulars"></span>
+                  </div>
+                  <div class="conflict-card-gstin" x-text="row.gstin"></div>
+                  <div class="conflict-card-amounts">
+                    <div class="amount-col">
+                      <div class="amount-label">Stored</div>
+                      <div class="amount-val" x-text="row.stored_gross ?? 'n/a'"></div>
+                    </div>
+                    <span class="amount-arrow">&#8594;</span>
+                    <div class="amount-col">
+                      <div class="amount-label">New</div>
+                      <div class="amount-val new" x-text="row.new_gross"></div>
+                    </div>
+                  </div>
+                  <div class="conflict-card-actions">
+                    <button class="btn btn-secondary btn-sm" @click="resolveConflictCard(row, 'ignore', 'purchase')">Ignore</button>
+                    <button class="btn btn-primary btn-sm" @click="resolveConflictCard(row, 'overwrite', 'purchase')">Overwrite</button>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </template>
+
+          <template x-if="!notifLoading && notifConflicts.note.length > 0">
+            <div class="conflict-group">
+              <div class="conflict-group-header">
+                <span x-text="'Credit/Debit Note Conflicts (' + notifConflicts.note.length + ')'"></span>
+                <div class="conflict-group-bulk">
+                  <span class="link-btn" @click="bulkConfirm = {entity: 'note', action: 'overwrite'}">Overwrite all</span>
+                  <span class="link-btn" @click="bulkConfirm = {entity: 'note', action: 'ignore'}">Ignore all</span>
+                </div>
+              </div>
+              <template x-if="bulkConfirm && bulkConfirm.entity === 'note'">
+                <div class="inline-confirm">
+                  <span x-html="icon('alertTriangle')"></span>
+                  <div class="text-sm" style="flex:1">
+                    <span x-text="bulkConfirm.action === 'overwrite' ? 'Overwrite' : 'Ignore'"></span>
+                    all <strong x-text="notifConflicts.note.length"></strong> note conflicts?
+                  </div>
+                  <button class="btn btn-secondary btn-sm" @click="bulkConfirm = null">Cancel</button>
+                  <button class="btn btn-primary btn-sm" @click="resolveAllGroup('note', bulkConfirm.action)">Confirm</button>
+                </div>
+              </template>
+              <template x-for="row in notifConflicts.note" :key="row.id">
+                <div class="conflict-card">
+                  <div class="conflict-card-top">
+                    <span class="conflict-card-ref" x-text="row.ref_no"></span>
+                    <span class="conflict-card-particulars" x-text="row.particulars"></span>
+                  </div>
+                  <div class="conflict-card-gstin" x-text="row.gstin"></div>
+                  <div class="conflict-card-amounts">
+                    <div class="amount-col">
+                      <div class="amount-label">Stored</div>
+                      <div class="amount-val" x-text="row.stored_gross ?? 'n/a'"></div>
+                    </div>
+                    <span class="amount-arrow">&#8594;</span>
+                    <div class="amount-col">
+                      <div class="amount-label">New</div>
+                      <div class="amount-val new" x-text="row.new_gross"></div>
+                    </div>
+                  </div>
+                  <div class="conflict-card-actions">
+                    <button class="btn btn-secondary btn-sm" @click="resolveConflictCard(row, 'ignore', 'note')">Ignore</button>
+                    <button class="btn btn-primary btn-sm" @click="resolveConflictCard(row, 'overwrite', 'note')">Overwrite</button>
+                  </div>
+                </div>
+              </template>
+            </div>
+          </template>
+            </div>
+          </template>
+        </div>
+      </template>
+
+      <template x-if="rightDrawer === 'settings'">
+        <div>
+          <div class="field">
+            <label>Client / Business Name*</label>
+            <input class="input" type="text" x-model="settingsName" @keydown.enter="saveClientSettings()">
+          </div>
+          <div class="field">
+            <label>GSTIN</label>
+            <input class="input" type="text" x-model="settingsGstin" @keydown.enter="saveClientSettings()">
+          </div>
+          <div class="field">
+            <label>Default Report Location</label>
+            <div class="report-dir-row">
+              <input class="input" type="text" x-model="settingsReportDir"
+                     placeholder="Generated reports save here automatically" @keydown.enter="saveClientSettings()">
+              <button class="btn btn-secondary btn-sm" @click="pickReportDir('settings')">
+                <span x-html="icon('folder')"></span> Browse...
+              </button>
+            </div>
+          </div>
+          <div class="error-text" x-show="settingsError" x-text="settingsError"></div>
+          <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px">
+            <button class="btn btn-secondary" @click="closeDrawer()">Cancel</button>
+            <button class="btn btn-primary" @click="saveClientSettings()">Save</button>
+          </div>
+        </div>
+      </template>
+
+      <template x-if="rightDrawer === 'info'">
+        <div>
+          <div class="drawer-tabs">
+            <div class="drawer-tab" :class="{active: infoTab === 'whatsnew'}" @click="infoTab = 'whatsnew'">What's New</div>
+            <div class="drawer-tab" :class="{active: infoTab === 'guide'}" @click="infoTab = 'guide'">User Guide</div>
+          </div>
+
+          <template x-if="infoTab === 'whatsnew'">
+            <div>
+              <template x-for="entry in changelogEntries" :key="entry.version">
+                <div>
+                  <div class="changelog-version" x-text="'v' + entry.version + ' — ' + entry.title"></div>
+                  <ul class="changelog-list">
+                    <template x-for="note in entry.notes">
+                      <li x-text="note"></li>
+                    </template>
+                  </ul>
+                </div>
+              </template>
+            </div>
+          </template>
+
+          <template x-if="infoTab === 'guide'">
+            <div>
+              <div class="guide-section">
+                <h3>Frequently Asked Questions</h3>
+                <div class="faq-list">
+                  <template x-for="(item, idx) in faqs" :key="idx">
+                    <div class="faq-item">
+                      <div class="faq-question" @click="toggleFaq(idx)">
+                        <span x-text="item.q"></span>
+                        <span class="faq-chevron" :class="{open: openFaqs.has(idx)}" x-html="icon('chevronDown')"></span>
+                      </div>
+                      <div class="faq-answer" x-show="openFaqs.has(idx)" x-text="item.a"></div>
+                    </div>
+                  </template>
+                </div>
+              </div>
+              <div class="guide-section">
+                <h3>Clients</h3>
+                <p>Add a client from the home screen or Manage Clients. Click a client's card to
+                  open their workspace. Once inside, the settings icon in the header lets you edit
+                  that client's name, GSTIN, and Default Report Location (so generated reports save
+                  straight there without asking each time) without leaving the workspace.</p>
+              </div>
+              <div class="guide-section">
+                <h3>Uploading Data</h3>
+                <p>From a client's workspace sidebar, upload the GSTR-2A/2B file from the GST
+                  portal, your Purchase Register, and Credit/Debit Note Registers from Tally.
+                  Re-uploading the same file is safe — rows already stored are skipped
+                  automatically.</p>
+              </div>
+              <div class="guide-section">
+                <h3>Conflicts</h3>
+                <p>If the same invoice or voucher is uploaded again with a different amount, it's
+                  held as a conflict instead of silently overwriting. The bell icon shows how many
+                  need a decision — open it, then Overwrite (use the new upload) or Ignore (keep
+                  what's stored).</p>
+              </div>
+              <div class="guide-section">
+                <h3>History</h3>
+                <p>Expand History in the sidebar to see everything uploaded for this client,
+                  download a copy of any upload, delete one, or set a GSTR-2A/2B snapshot's portal
+                  generation date if it's showing n/a.</p>
+              </div>
+              <div class="guide-section">
+                <h3>Reports</h3>
+                <p>Pick a Financial Year and click Generate Report to reconcile your Purchase
+                  Register against GSTR-2A/2B (and notes against GSTR-2B B2B-CDNR). Past Generated
+                  Reports lists every report you've run — Open the Excel file, or rename it without
+                  leaving the app.</p>
+              </div>
+              <div class="guide-section">
+                <h3>Multiple Windows</h3>
+                <p>Hover a client's card on the home screen and click the open-in-new-window icon
+                  to work on two (or more) clients side by side — one window per client. A client
+                  already open elsewhere is greyed out on the home screen; clicking it switches to
+                  its existing window instead of opening a duplicate.</p>
+              </div>
+              <div class="guide-section">
+                <h3>Appearance</h3>
+                <p>Use the sun/moon icon to switch between light and dark mode — your choice is
+                  remembered next time you open the app.</p>
+              </div>
+            </div>
+          </template>
+        </div>
+      </template>
+
+    </div>
+  </div>
+
+  <!-- ---------------- toasts ---------------- -->
+  <div class="toast-stack">
+    <template x-for="t in toasts" :key="t.id">
+      <div class="toast" :class="t.type">
+        <span x-html="icon(t.type === 'success' ? 'check' : t.type === 'error' ? 'alertTriangle' : 'info')"></span>
+        <div class="toast-msg" x-text="t.message"></div>
+      </div>
+    </template>
+  </div>
+
+</div>
+
+<script src="js/app.js"></script>
+</body>
+</html>
