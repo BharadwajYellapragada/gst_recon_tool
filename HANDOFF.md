@@ -4,6 +4,31 @@ Picking this up in Claude Code. Read the session log first — it's the current
 state. The "Baseline" section below it is the original handoff from before
 this session and is mostly superseded (kept for product-decision history).
 
+## Session Log — 2026-12-03 (moved to Linux; Windows-free builds)
+
+- The Windows PC is no longer used day to day. The project now lives on the
+  user's external SSD at `/run/media/bharadwaj/SSD/Projects/gst_recon_tool`
+  (Linux). The old Windows install is still on this PC's Windows partition
+  (`C:\Users\bhara\Projects\gst_recon_tool`, mount read-only with
+  `udisksctl mount -b /dev/nvme0n1p3 -o ro`).
+- **Signing key:** `vendor_tools/vendor_private_key.pem` was briefly thought
+  lost; found on the Windows partition and verified against
+  `VENDOR_PUBLIC_KEY_HEX`. Copies now: Windows partition + SSD. Keep a third,
+  offsite copy (password manager / encrypted cloud). Never rotate it without
+  keeping the old public key accepted, or every activated customer breaks.
+- **Builds no longer need Windows:** `.github/workflows/release.yml` builds the
+  PyInstaller app + Inno Setup installer on GitHub's `windows-latest` runner
+  and publishes the Release when a `vX.Y.Z` tag is pushed. The tag must equal
+  `APP_VERSION` in `webapp/api.py` and `MyAppVersion` in `installer.iss`
+  (workflow fails fast otherwise). New release flow from Linux:
+  bump both versions -> commit -> `git tag vX.Y.Z && git push origin master vX.Y.Z`.
+- `GST-Reconciliation-Tool.spec` is now tracked in git (un-ignored), since CI
+  needs it and it carries the `web\<relpath>` datas-rebasing fix.
+- Runs on Linux for local testing: pywebview GTK/WebKit2 backend, fingerprint
+  `linux:<machine-id>`, data in `~/.local/share/GSTReconTool`. Launcher
+  `run_linux.sh` (git-excluded), venv `~/.venvs/gst_recon` (venvs can't live on
+  the exFAT SSD).
+
 ## Session Log — 2026-07-24 continued (v1.1.0 → v1.1.2: post-release fixes)
 
 Same-day follow-up after the v1.1.0 credit/debit note feature shipped, driven by

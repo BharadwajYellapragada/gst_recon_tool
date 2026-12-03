@@ -12,3 +12,4 @@ vendor_tools/vendor_private_key.pem
 sample_data/
 debug/
 
+!GST-Reconciliation-Tool.spec
