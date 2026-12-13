@@ -66,27 +66,8 @@ function appState() {
     settingsReportDir: '',
     settingsError: '',
 
-    // ---- Automation (Tally, GSTR-2B auto-pickup, ntfy) ----
-    wfEnabled: false,
-    wfFingerprint: '',
-    wfKey: '',
-    wfError: '',
-    wfBusy: false,
-    wfSettings: null,
-    wfDownloads: '',
-    wfWatcher: {},
-    wfEvents: [],
-    wfTesting: false,
-    wfTallyResult: null,
-    wfTestCompany: '',
-    wfScanning: false,
-    wfLastEventId: null,   // newest activity id already seen, for toasts on new pickups
-    wfCompanies: [],
-    wfCompaniesNote: '',
-    settingsTallyRows: [],
-
     // ---- right-side drawer (notifications / info / settings) ----
-    rightDrawer: null,      // null | 'notifications' | 'info' | 'settings' | 'automation'
+    rightDrawer: null,      // null | 'notifications' | 'info' | 'settings'
     infoTab: 'whatsnew',    // 'whatsnew' | 'guide'
     notifTab: 'conflicts',  // 'conflicts' | 'messages'
     notifMessages: [],      // every toast ever shown this session, newest first -- see toast()
@@ -275,16 +256,6 @@ function appState() {
         if (this.screen === 'main' && !this.selectedClientId) this.refreshOpenClientIds();
       });
 
-      // Ctrl+Shift+A opens the Automation panel even before it's switched on
-      // (that's where the Automation key is entered). Deliberately not a
-      // visible button: other customers' copies don't offer Automation.
-      window.addEventListener('keydown', (e) => {
-        if (e.ctrlKey && e.shiftKey && (e.key === 'A' || e.key === 'a') && this.screen === 'main') {
-          e.preventDefault();
-          this.openAutomationDrawer();
-        }
-      });
-
       await this._waitForBridge();
       const state = await pywebview.api.get_bootstrap_state();
       this.fingerprint = state.fingerprint || '';
@@ -356,8 +327,6 @@ function appState() {
     async enterMainApp() {
       this.clients = await pywebview.api.list_clients();
       this.screen = 'main';
-      this.wfEnabled = (await pywebview.api.wf_is_enabled()).enabled;
-      if (this.wfEnabled) this.startAutomationPolling();
       this.refreshOpenClientIds();
       // "Open in new window" gives this window an initial client to land on
       // directly, bypassing the picker -- set once by main.py, read once here.
@@ -470,26 +439,7 @@ function appState() {
       this.settingsGstin = c.gstin;
       this.settingsReportDir = c.default_report_dir || '';
       this.settingsError = '';
-      this.settingsTallyRows = [];
       this.rightDrawer = 'settings';
-      if (this.wfEnabled) this.loadClientTally(c.id);
-    },
-
-    async loadClientTally(clientId) {
-      const res = await pywebview.api.wf_get_client_tally(clientId);
-      this.settingsTallyRows = res.rows.length ? res.rows : [{ fy_label: res.current_fy, company: '' }];
-      this.wfCompaniesNote = 'Looking for open companies in TallyPrime...';
-      const comp = await pywebview.api.wf_list_tally_companies();
-      this.wfCompanies = comp.companies || [];
-      this.wfCompaniesNote = comp.ok
-        ? (this.wfCompanies.length ? 'Suggestions come from the companies open in TallyPrime.' : 'No company is open in TallyPrime; type the name exactly as Tally shows it.')
-        : 'TallyPrime isn\'t reachable right now; type the company name exactly as Tally shows it.';
-    },
-
-    addTallyRow() {
-      const years = this.settingsTallyRows.map(r => parseInt((r.fy_label || '').slice(0, 4))).filter(n => !isNaN(n));
-      const next = years.length ? Math.min(...years) - 1 : new Date().getFullYear() - (new Date().getMonth() < 3 ? 1 : 0);
-      this.settingsTallyRows.push({ fy_label: next + '-' + String(next + 1).slice(-2), company: '' });
     },
 
     async saveClientSettings() {
@@ -501,10 +451,6 @@ function appState() {
         this.selectedClientId, this.settingsName, this.settingsGstin, this.settingsReportDir,
       );
       if (!res.ok) { this.settingsError = res.error; return; }
-      if (this.wfEnabled) {
-        const t = await pywebview.api.wf_set_client_tally(this.selectedClientId, this.settingsTallyRows);
-        if (!t.ok) { this.settingsError = t.error; return; }
-      }
       const c = this.clients.find(x => x.id === this.selectedClientId);
       if (c) {
         c.name = this.settingsName.trim();
@@ -848,149 +794,6 @@ function appState() {
       } finally {
         this.busy = false;
       }
-    },
-
-    // ---------------- Automation ----------------
-    async openAutomationDrawer() {
-      this.wfError = '';
-      this.rightDrawer = 'automation';
-      await this.refreshAutomation();
-    },
-
-    async refreshAutomation() {
-      const st = await pywebview.api.wf_status();
-      this.wfEnabled = st.enabled;
-      if (!st.enabled) { this.wfFingerprint = st.fingerprint; return; }
-      // Don't overwrite fields the user is editing; only fill them the first time.
-      if (!this.wfSettings || this.rightDrawer !== 'automation') this.wfSettings = st.settings;
-      this.wfDownloads = st.downloads_folder;
-      this.wfWatcher = st.watcher;
-      this.wfEvents = st.events;
-      return st;
-    },
-
-    async activateAutomation() {
-      if (!this.wfKey.trim()) { this.wfError = 'Paste the Automation key first.'; return; }
-      this.wfBusy = true;
-      this.wfError = '';
-      try {
-        const res = await pywebview.api.wf_activate(this.wfKey.trim());
-        if (!res.ok) { this.wfError = res.error; return; }
-        this.wfKey = '';
-        this.wfSettings = null;
-        await this.refreshAutomation();
-        this.startAutomationPolling();
-        this.toast('Automation is switched on for this computer.', 'success');
-      } finally {
-        this.wfBusy = false;
-      }
-    },
-
-    async saveAutomation() {
-      this.wfBusy = true;
-      this.wfError = '';
-      try {
-        const res = await pywebview.api.wf_save_settings(this.wfSettings);
-        if (!res.ok) { this.wfError = res.error; return; }
-        this.wfSettings = res.settings;
-        this.toast('Automation settings saved.', 'success');
-      } finally {
-        this.wfBusy = false;
-      }
-    },
-
-    async testTally() {
-      this.wfTesting = true;
-      try {
-        // Test with the host/port on screen, even before Save.
-        const save = await pywebview.api.wf_save_settings(this.wfSettings);
-        if (!save.ok) { this.wfError = save.error; return; }
-        this.wfSettings = save.settings;
-        this.wfTallyResult = await pywebview.api.wf_test_tally(this.wfTestCompany || null);
-        this.wfTestCompany = this.wfTallyResult.company || '';
-        this.toast(this.wfTallyResult.ok ? 'Tally connection works.' : 'Tally connection test failed — see the steps in the Automation panel.',
-                   this.wfTallyResult.ok ? 'success' : 'error');
-        await this.refreshAutomation();
-      } finally {
-        this.wfTesting = false;
-      }
-    },
-
-    async pickWatchFolder() {
-      const res = await pywebview.api.wf_pick_watch_folder();
-      if (res.ok && !res.cancelled) this.wfSettings.watch_folder = res.path;
-    },
-
-    async scanNow(includeOlder) {
-      this.wfScanning = true;
-      try {
-        const res = await pywebview.api.wf_scan_now(!!includeOlder);
-        if (!res.ok) { this.toast(res.error, 'error'); return; }
-        const parts = [`${res.imported} picked up`];
-        if (res.problems) parts.push(`${res.problems} need attention`);
-        this.toast('Checked the folder: ' + parts.join(', ') + '.', res.problems ? 'error' : 'success');
-        await this.refreshAutomation();
-        if (res.imported && this.selectedClientId) this.loadHistory();
-      } finally {
-        this.wfScanning = false;
-      }
-    },
-
-    async newTopic() {
-      const res = await pywebview.api.wf_new_topic();
-      this.wfSettings.ntfy_topic = res.topic;
-      this.toast('New topic made. Subscribe to it again in the ntfy app.', 'info');
-    },
-
-    async testNotification() {
-      const save = await pywebview.api.wf_save_settings(this.wfSettings);
-      if (!save.ok) { this.wfError = save.error; return; }
-      this.wfSettings = save.settings;
-      const res = await pywebview.api.wf_test_notification();
-      this.toast(res.ok ? 'Test notification sent — check the phone.' : res.error, res.ok ? 'success' : 'error');
-    },
-
-    async openPath(path) {
-      const res = await pywebview.api.wf_open_path(path);
-      if (!res.ok) this.toast(res.error, 'error');
-    },
-
-    async copyText(text, okMsg) {
-      try {
-        await navigator.clipboard.writeText(text);
-        this.toast(okMsg, 'success');
-      } catch (e) {
-        this.toast('Could not copy automatically — select and copy manually.', 'error');
-      }
-    },
-
-    wfTime(iso) {
-      if (!iso) return '';
-      const d = new Date(iso);
-      return isNaN(d) ? iso : d.toLocaleString();
-    },
-
-    // Every 30 s: new auto-pickup activity shows as a toast, and the open
-    // client's history refreshes if a file was just filed under it.
-    startAutomationPolling() {
-      if (this._wfPoll) return;
-      const tick = async () => {
-        if (this.screen !== 'main' || !this.wfEnabled) return;
-        let st;
-        try { st = await this.refreshAutomation(); } catch (e) { return; }
-        if (!st || !st.events) return;
-        const newest = st.events.length ? st.events[0].id : 0;
-        if (this.wfLastEventId !== null) {
-          const fresh = st.events.filter(e => e.id > this.wfLastEventId && (e.level === 'success' || e.level === 'warn' || e.level === 'error'));
-          for (const e of fresh.reverse()) {
-            this.toast(e.message, e.level === 'success' ? 'success' : 'error');
-            if (e.client_id && e.client_id === this.selectedClientId && e.level === 'success') this.loadHistory();
-          }
-        }
-        this.wfLastEventId = newest;
-      };
-      tick();
-      this._wfPoll = setInterval(tick, 30000);
     },
 
     // ---------------- toasts ----------------

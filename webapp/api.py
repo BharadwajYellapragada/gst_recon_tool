@@ -20,8 +20,10 @@ code, which is off the table for this rewrite.
 import sys
 import os
 import json
+import functools
 import traceback
 import datetime as _dt
+from concurrent.futures import ThreadPoolExecutor
 
 import webview
 
@@ -53,12 +55,10 @@ _HISTORY_FILE_PREFIX = {
 # Kept independent of app/gui.py's CHANGELOG (not imported) so this new app
 # stays fully decoupled from the old Tkinter GUI's module -- importing
 # app.gui here would pull in Tkinter and matplotlib just for two constants.
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.1.1"
 CHANGELOG = [
-    ("2.1.0", "Groundwork for optional automation", [
-        "Adds the groundwork for optional automation features, which are switched on per "
-        "computer and stay off by default. Nothing changes in how the app works unless they "
-        "are switched on.",
+    ("2.1.1", "Housekeeping", [
+        "Removed unused groundwork added in 2.1.0. Nothing changes in how the app works.",
     ]),
     ("2.0.0", "New look: redesigned app interface", [
         "This app now runs on a redesigned interface with a modern look and in-app "
@@ -79,12 +79,24 @@ CHANGELOG = [
 ]
 
 
-# The shared db-worker thread and its @_threaded decorator live in
-# webapp/dbthread.py so webapp/workflow.py can use the same thread: every
-# window gets its own Api instance, but they all must funnel db.py-touching
-# calls through ONE thread -- db.py's sqlite3 connection has thread affinity.
-from webapp.dbthread import _DB_EXECUTOR, _threaded  # noqa: E402
-from webapp.workflow import WorkflowApiMixin, ensure_workflow_tables, start_watcher  # noqa: E402
+# Module-level (not per-Api-instance): every window gets its own Api
+# instance (each needs its own self._window for file dialogs), but they all
+# must funnel db.py-touching calls through the SAME single worker thread --
+# db.py's sqlite3 connection has thread affinity to whichever thread first
+# opened it (see module docstring), and that must stay true across windows,
+# not just across calls on one window's Api instance.
+_DB_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="db-worker")
+
+
+def _threaded(method):
+    """Marshals a call onto the shared db-worker thread (see module
+    docstring). Apply to every method that touches db.py's connection,
+    directly or indirectly (via security.py, which db.py calls into for the
+    same connection lifecycle)."""
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        return _DB_EXECUTOR.submit(method, self, *args, **kwargs).result()
+    return wrapper
 
 
 # Module-level (not per-Api-instance, same reasoning as _DB_EXECUTOR): which
@@ -115,7 +127,7 @@ def _register_client_window(client_id, window):
     window.events.closed += _cleanup
 
 
-class Api(WorkflowApiMixin):
+class Api:
     def __init__(self, initial_client_id=None):
         self._window = None  # set by main.py after window creation, for dialogs
         self._window_opener = None  # set by main.py; opens a new OS window for a client
@@ -235,8 +247,6 @@ class Api(WorkflowApiMixin):
         try:
             db.unlock_or_init(pin)
             self._ensure_webapp_columns()
-            ensure_workflow_tables()
-            start_watcher()
             return {"ok": True}
         except security.SecurityError:
             return {"ok": False, "error": "Incorrect PIN, or this data was created on a different computer."}
@@ -293,10 +303,6 @@ class Api(WorkflowApiMixin):
     def delete_client(self, client_id):
         try:
             db.delete_client(int(client_id))
-            conn = db.get_conn()
-            conn.execute("DELETE FROM wf_client_tally WHERE client_id=?", (int(client_id),))
-            conn.commit()
-            db.persist()
             return {"ok": True}
         except Exception as e:
             return {"ok": False, "error": str(e)}

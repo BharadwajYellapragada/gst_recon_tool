@@ -143,9 +143,6 @@ window.addEventListener('unhandledrejection', e => { window.__lastError = 'unhan
           <button class="btn btn-ghost btn-icon btn-sm" @click="openInfoDrawer()" title="What's New &amp; User Guide">
             <span x-html="icon('info')"></span>
           </button>
-          <button class="btn btn-secondary btn-sm" x-show="wfEnabled" @click="openAutomationDrawer()" title="Tally, GSTR-2B auto-pickup, phone notifications">
-            <span x-html="icon('zap')"></span> Automation
-          </button>
           <button class="btn btn-secondary btn-sm" @click="openManageClients()">
             <span x-html="icon('settings')"></span> Manage Clients
           </button>
@@ -323,9 +320,6 @@ window.addEventListener('unhandledrejection', e => { window.__lastError = 'unhan
             <div class="header-actions">
               <button class="btn btn-ghost btn-icon btn-sm" @click="toggleTheme()" :title="isDark ? 'Switch to light mode' : 'Switch to dark mode'">
                 <span x-html="icon(isDark ? 'sun' : 'moon')"></span>
-              </button>
-              <button class="btn btn-ghost btn-icon btn-sm" x-show="wfEnabled" @click="openAutomationDrawer()" title="Automation: Tally, GSTR-2B auto-pickup, phone notifications">
-                <span x-html="icon('zap')"></span>
               </button>
               <button class="btn btn-ghost btn-icon btn-sm" @click="openSettingsDrawer()" title="Client Settings">
                 <span x-html="icon('settings')"></span>
@@ -661,7 +655,7 @@ window.addEventListener('unhandledrejection', e => { window.__lastError = 'unhan
   <div class="drawer-backdrop" :class="{show: rightDrawer !== null}" @click="closeDrawer()"></div>
   <div class="right-drawer" :class="{open: rightDrawer !== null}">
     <div class="right-drawer-header">
-      <h2 x-text="rightDrawer === 'notifications' ? 'Notifications' : rightDrawer === 'settings' ? 'Client Settings' : rightDrawer === 'automation' ? 'Automation' : 'Info'"></h2>
+      <h2 x-text="rightDrawer === 'notifications' ? 'Notifications' : rightDrawer === 'settings' ? 'Client Settings' : 'Info'"></h2>
       <button class="btn btn-ghost btn-icon" @click="closeDrawer()"><span x-html="icon('x')"></span></button>
     </div>
     <div class="right-drawer-body">
@@ -826,179 +820,11 @@ window.addEventListener('unhandledrejection', e => { window.__lastError = 'unhan
               </button>
             </div>
           </div>
-          <template x-if="wfEnabled">
-            <div class="field">
-              <label>Tally company for each financial year</label>
-              <div class="text-sm muted" style="margin-bottom:8px">Which company in TallyPrime holds this
-                client's books for each year. Used when entries are read from or written to Tally.</div>
-              <template x-for="(row, idx) in settingsTallyRows" :key="idx">
-                <div class="wf-fy-row">
-                  <input class="input wf-fy-input" type="text" placeholder="2025-26" x-model="row.fy_label">
-                  <input class="input" type="text" list="wf-company-list" placeholder="Tally company name" x-model="row.company">
-                  <button class="btn btn-ghost btn-icon btn-sm" @click="settingsTallyRows.splice(idx, 1)" title="Remove this year">
-                    <span x-html="icon('x')"></span>
-                  </button>
-                </div>
-              </template>
-              <datalist id="wf-company-list">
-                <template x-for="name in wfCompanies" :key="name"><option :value="name"></option></template>
-              </datalist>
-              <button class="btn btn-ghost btn-sm" @click="addTallyRow()"><span x-html="icon('plus')"></span> Add a year</button>
-              <div class="text-sm faint" style="margin-top:4px" x-text="wfCompaniesNote"></div>
-            </div>
-          </template>
           <div class="error-text" x-show="settingsError" x-text="settingsError"></div>
           <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:4px">
             <button class="btn btn-secondary" @click="closeDrawer()">Cancel</button>
             <button class="btn btn-primary" @click="saveClientSettings()">Save</button>
           </div>
-        </div>
-      </template>
-
-      <template x-if="rightDrawer === 'automation'">
-        <div>
-          <!-- not switched on for this computer: unlock -->
-          <template x-if="!wfEnabled">
-            <div>
-              <p class="text-sm" style="margin-top:0">Automation (Tally connection, GSTR-2B auto-pickup and phone
-                notifications) is switched on per computer with an Automation key. Send this computer's
-                Machine ID to your vendor to get one.</p>
-              <div class="field">
-                <label>Machine ID</label>
-                <div class="input-group">
-                  <input class="input" type="text" readonly :value="wfFingerprint">
-                  <button class="btn btn-secondary btn-sm" @click="copyText(wfFingerprint, 'Machine ID copied')"><span x-html="icon('copy')"></span></button>
-                </div>
-              </div>
-              <div class="field">
-                <label>Automation key</label>
-                <input class="input" type="text" x-model="wfKey" placeholder="Paste the key here" @keydown.enter="activateAutomation()">
-              </div>
-              <div class="error-text" x-show="wfError" x-text="wfError"></div>
-              <button class="btn btn-primary" :disabled="wfBusy" @click="activateAutomation()">
-                <span x-show="wfBusy" class="spinner"></span> Switch on Automation
-              </button>
-            </div>
-          </template>
-
-          <template x-if="wfEnabled && wfSettings">
-            <div>
-              <!-- Tally -->
-              <div class="wf-section">
-                <h3><span x-html="icon('database')"></span> TallyPrime connection</h3>
-                <p class="text-sm muted">In TallyPrime: F1 Help &rsaquo; Settings &rsaquo; Connectivity &rsaquo;
-                  Client/Server configuration. Set <b>TallyPrime acts as</b> = Both and <b>Port</b> = 9000,
-                  then restart TallyPrime. Keep the client's company open while the tool reads it.</p>
-                <div class="wf-two">
-                  <div class="field"><label>Computer</label><input class="input" type="text" x-model="wfSettings.tally_host"></div>
-                  <div class="field"><label>Port</label><input class="input" type="text" x-model="wfSettings.tally_port"></div>
-                </div>
-                <div class="wf-actions">
-                  <button class="btn btn-primary btn-sm" :disabled="wfTesting" @click="testTally()">
-                    <span x-show="wfTesting" class="spinner"></span>
-                    <span x-show="!wfTesting" x-html="icon('check')"></span> Test Tally connection
-                  </button>
-                  <template x-if="wfTallyResult && wfTallyResult.companies.length > 1">
-                    <select class="input wf-company-select" x-model="wfTestCompany" @change="testTally()">
-                      <template x-for="name in wfTallyResult.companies" :key="name">
-                        <option :value="name" x-text="name" :selected="name === wfTallyResult.company"></option>
-                      </template>
-                    </select>
-                  </template>
-                </div>
-                <template x-if="wfTallyResult">
-                  <div class="wf-steps">
-                    <template x-for="st in wfTallyResult.steps" :key="st.name">
-                      <div class="wf-step" :class="st.ok ? 'ok' : 'bad'">
-                        <span x-html="icon(st.ok ? 'check' : 'alertTriangle')"></span>
-                        <div><div class="wf-step-name" x-text="st.name"></div><div class="wf-step-detail" x-text="st.detail"></div></div>
-                      </div>
-                    </template>
-                    <template x-if="wfTallyResult.diagnostics_path">
-                      <div class="text-sm muted">Every request and reply was saved to a test file. It contains data
-                        from Tally, so send it only to your vendor.
-                        <span class="link-btn" @click="openPath(wfTallyResult.diagnostics_path)">Show the file</span></div>
-                    </template>
-                  </div>
-                </template>
-              </div>
-
-              <!-- GSTR-2B pickup -->
-              <div class="wf-section">
-                <h3><span x-html="icon('download')"></span> GSTR-2B auto-pickup</h3>
-                <p class="text-sm muted">Download GSTR-2B from the GST portal as usual. The tool notices the file in
-                  this folder, reads its GSTIN and files it under the matching client. Only files named like the
-                  portal's (with GSTR2B or GSTR2A in the name) are picked up, and only while this app is open.</p>
-                <label class="wf-switch"><input type="checkbox" :checked="wfSettings.watch_enabled === '1'"
-                  @change="wfSettings.watch_enabled = $event.target.checked ? '1' : '0'"> Pick up GSTR-2B files automatically</label>
-                <div class="field" style="margin-top:10px">
-                  <label>Folder to watch</label>
-                  <div class="report-dir-row">
-                    <input class="input" type="text" x-model="wfSettings.watch_folder" :placeholder="wfDownloads + ' (Downloads)'">
-                    <button class="btn btn-secondary btn-sm" @click="pickWatchFolder()"><span x-html="icon('folder')"></span> Browse...</button>
-                  </div>
-                </div>
-                <div class="wf-actions">
-                  <button class="btn btn-secondary btn-sm" :disabled="wfScanning" @click="scanNow(false)">
-                    <span x-show="wfScanning" class="spinner spinner-dark"></span> Check now</button>
-                  <button class="btn btn-ghost btn-sm" :disabled="wfScanning" @click="scanNow(true)"
-                    title="Also files that were already in the folder before auto-pickup was switched on, and files that couldn't be matched earlier">Pick up older files</button>
-                </div>
-                <div class="text-sm faint" x-show="wfWatcher.last_scan" x-text="'Last checked ' + wfTime(wfWatcher.last_scan)"></div>
-                <div class="error-text" x-show="wfWatcher.last_error" x-text="wfWatcher.last_error"></div>
-              </div>
-
-              <!-- ntfy -->
-              <div class="wf-section">
-                <h3><span x-html="icon('bell')"></span> Phone notifications</h3>
-                <label class="wf-switch"><input type="checkbox" :checked="wfSettings.ntfy_enabled === '1'"
-                  @change="wfSettings.ntfy_enabled = $event.target.checked ? '1' : '0'"> Send notifications to my phone</label>
-                <template x-if="wfSettings.ntfy_enabled === '1'">
-                  <div>
-                    <ol class="wf-howto">
-                      <li>Install the free <b>ntfy</b> app on the phone (Play Store or App Store).</li>
-                      <li>In the app, tap <b>+</b> (Subscribe to topic) and type this topic name exactly:</li>
-                    </ol>
-                    <div class="input-group" style="margin-bottom:8px">
-                      <input class="input wf-topic" type="text" readonly :value="wfSettings.ntfy_topic || 'Save to create a topic'">
-                      <button class="btn btn-secondary btn-sm" :disabled="!wfSettings.ntfy_topic" @click="copyText(wfSettings.ntfy_topic, 'Topic copied')"><span x-html="icon('copy')"></span></button>
-                    </div>
-                    <p class="text-sm muted">Keep the topic private: anyone who knows it can read the
-                      notifications. They only ever say a client's name and counts, never amounts or supplier names.</p>
-                    <details class="wf-advanced"><summary class="text-sm">Server (advanced)</summary>
-                      <div class="field" style="margin-top:8px"><input class="input" type="text" x-model="wfSettings.ntfy_server"></div>
-                      <button class="btn btn-ghost btn-sm" @click="newTopic()">Make a new topic</button>
-                    </details>
-                    <button class="btn btn-secondary btn-sm" :disabled="!wfSettings.ntfy_topic" @click="testNotification()">
-                      <span x-html="icon('bell')"></span> Send a test notification</button>
-                  </div>
-                </template>
-              </div>
-
-              <div class="error-text" x-show="wfError" x-text="wfError"></div>
-              <div style="display:flex; justify-content:flex-end; gap:8px; margin:-4px 0 20px">
-                <button class="btn btn-primary" :disabled="wfBusy" @click="saveAutomation()">
-                  <span x-show="wfBusy" class="spinner"></span> Save settings</button>
-              </div>
-
-              <!-- activity -->
-              <div class="wf-section">
-                <h3><span x-html="icon('history')"></span> Activity</h3>
-                <template x-if="wfEvents.length === 0">
-                  <div class="text-sm faint">Nothing yet.</div>
-                </template>
-                <template x-for="e in wfEvents" :key="e.id">
-                  <div class="notif-message" :class="e.level === 'warn' ? 'error' : e.level">
-                    <span x-html="icon(e.level === 'success' ? 'check' : (e.level === 'error' || e.level === 'warn') ? 'alertTriangle' : 'info')"></span>
-                    <div style="flex:1; min-width:0">
-                      <div class="notif-message-text" x-text="e.message"></div>
-                      <div class="notif-message-time" x-text="wfTime(e.at)"></div>
-                    </div>
-                  </div>
-                </template>
-              </div>
-            </div>
-          </template>
         </div>
       </template>
 

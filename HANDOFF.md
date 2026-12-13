@@ -4,55 +4,15 @@ Picking this up in Claude Code. Read the session log first — it's the current
 state. The "Baseline" section below it is the original handoff from before
 this session and is mostly superseded (kept for product-decision history).
 
-## Session Log — 2026-12-13 (v2.1.0: Automation Phase 1, for the user's father-in-law)
+## Session Log — 2026-12-13 (v2.1.0 -> v2.1.1: Automation moved out)
 
-The user is building a workflow for their father-in-law (a Tally-using
-accountant; the only Automation user — other customers must not see it).
-Planned over voice notes in Telugu; agreed plan, in 4 phases, each tested on
-his Windows PC before the next:
-  1. Tally read connection + GSTR-2B auto-pickup + ntfy notifications (THIS)
-  2. Purchases: Tally purchase vouchers prepared from GSTR-2B (+ client
-     statement comparison), approve screen, write to Tally with undo
-  3. Gmail intake (app password, sender email -> client), sales from
-     Colloq's ROC Excel and Merge's PDF invoices
-  4. Deadline calendar: reminders on the 8th (GSTR-1, 11th) and 17th (3B, 20th)
-His rules (from his answers): only GSTR-2B goes into Tally; a bill not in
-2B waits on a "supplier hasn't filed" list; reverse charge + no-ITC shown
-separately; voucher no. continues 1,2,3 per FY; voucher date = invoice date,
-but a previous-FY invoice goes into last year's books dated 31 March;
-head of account = supplier's usual one, else "GST Purchases", tool learns
-his corrections; new supplier ledgers only with approval; physical invoice
-decides amount mismatches; nothing written without approval.
-
-What v2.1.0 adds (all new modules; existing recon code untouched):
-- `app/tally.py` — read-only TallyPrime XML/HTTP client (companies,
-  ledgers incl. GSTIN from LEDGSTREGDETAILS, purchase/sales vouchers via
-  $$IsPurchase/$$IsSales filters). Handles &#4;-style bad char refs and
-  UTF-16 replies. **Never tested against a real TallyPrime** (Windows-only);
-  verified against a fake server. The "Test Tally connection" button saves a
-  zip of every raw request/response (`%LOCALAPPDATA%\GSTReconTool\diagnostics`)
-  — get that zip from his PC before writing Phase 2's import XML.
-- `app/autopickup.py` — recognises portal GSTR-2A/2B downloads by name
-  (`MMYYYY_GSTIN_GSTR2B_DDMMYYYY.xlsx`), GSTIN from the Read me sheet
-  (beats the file name) or the name; generation date from Read me or name.
-- `app/notify.py` — ntfy publishing (JSON, so Unicode titles work), random
-  topic `gstrecon-...`. Messages carry client name + counts only.
-- `webapp/workflow.py` — encrypted-DB tables `wf_settings`,
-  `wf_client_tally` (client -> Tally company per FY), `wf_seen_files`
-  (sha256 dedupe), `wf_events` (activity); one background watcher thread
-  (every 20 s, only while unlocked + enabled; only files that arrived after
-  auto-pickup was switched on, unless "Pick up older files"); the
-  `wf_*` JS-bridge methods. `webapp/dbthread.py` now holds the shared
-  db-worker thread (moved out of api.py so workflow.py can use it).
-- Gating: `licensing.is_workflow_enabled()` — a second Ed25519 key over
-  `"workflow|" + fingerprint`, stored in `workflow.json`. Issue with
-  `python vendor_tools/generate_license.py --workflow "<fingerprint>"`.
-  Hidden UI: **Ctrl+Shift+A** on the main screen opens the Automation panel
-  (shows Machine ID + key box). Once on, an "Automation" button appears on the
-  home screen and a lightning icon in the workspace header; client settings
-  gain "Tally company for each financial year".
-- Tests: backend test with a fake Tally server + the real Colloq GSTR-2B
-  sample (31 checks pass); UI checked in headless Chrome with a mocked bridge.
+v2.1.0 shipped hidden "Automation" features (Tally connection, GSTR-2B
+auto-pickup, ntfy) for the user's father-in-law. The same day the user decided
+that is a **separate product, "GST Workflow"**, with its own code base
+(`../gst_workflow`, private repo) and no activation. v2.1.1 reverts every
+v2.1.0 change, so this tool is back to v2.0.0 behaviour. Copies that ran
+v2.1.0 may have four empty `wf_*` tables in their encrypted database; they
+are harmless and nothing reads them. Don't add workflow features here.
 
 ## Session Log — 2026-12-03 (moved to Linux; Windows-free builds)
 

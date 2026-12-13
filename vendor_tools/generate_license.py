@@ -8,7 +8,6 @@ isn't activated yet -- ask the customer to read/send you that string).
 
 Usage:
     python vendor_tools/generate_license.py "win:XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX"
-    python vendor_tools/generate_license.py --workflow "win:XXXXXXXX-..."   (Automation key)
 """
 import sys
 import os
@@ -36,18 +35,14 @@ def generate_key(fingerprint: str) -> str:
 
 
 def main():
-    args = sys.argv[1:]
-    workflow = "--workflow" in args
-    args = [a for a in args if a != "--workflow"]
-    if len(args) != 1:
-        print("Usage: python generate_license.py [--workflow] \"<machine fingerprint string>\"")
+    if len(sys.argv) != 2:
+        print("Usage: python generate_license.py \"<machine fingerprint string>\"")
         sys.exit(1)
-    fingerprint = args[0].strip()
-    # Must match app/licensing.py WORKFLOW_PREFIX.
-    key = generate_key(("workflow|" + fingerprint) if workflow else fingerprint)
+    fingerprint = sys.argv[1].strip()
+    key = generate_key(fingerprint)
     print()
     print(f"Machine fingerprint : {fingerprint}")
-    print(f"{'Automation key' if workflow else 'Activation key'}      : {key}")
+    print(f"Activation key      : {key}")
     print()
     print("Send the activation key above to the customer -- it only works for the")
     print("fingerprint shown above.")
