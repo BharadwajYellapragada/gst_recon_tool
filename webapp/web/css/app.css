@@ -593,3 +593,28 @@ table.grid tbody tr.selected { background: var(--brand-50); }
   position: absolute; top: 10px; right: 10px; opacity: 0; transition: opacity .12s var(--ease);
 }
 .client-card:hover .client-card-open-window { opacity: 1; }
+
+/* ---------------- Automation panel ---------------- */
+.wf-section { border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px 16px; margin-bottom: 16px; background: var(--surface); }
+.wf-section h3 { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 650; margin: 0 0 6px; }
+.wf-section h3 svg { width: 16px; height: 16px; color: var(--brand-500); }
+.wf-section p { margin: 0 0 10px; line-height: 1.5; }
+.wf-two { display: grid; grid-template-columns: 1fr 110px; gap: 8px; }
+.wf-two .field { margin-bottom: 10px; }
+.wf-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.wf-company-select { width: auto; max-width: 220px; padding: 5px 8px; font-size: 12px; }
+.wf-steps { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.wf-step { display: flex; gap: 8px; align-items: flex-start; font-size: 12.5px; }
+.wf-step svg { width: 15px; height: 15px; flex: 0 0 auto; margin-top: 2px; }
+.wf-step.ok svg { color: var(--green-500); }
+.wf-step.bad svg { color: var(--red-500); }
+.wf-step-name { font-weight: 600; }
+.wf-step-detail { color: var(--text-muted); line-height: 1.45; word-break: break-word; }
+.wf-switch { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.wf-switch input { width: 16px; height: 16px; accent-color: var(--brand-500); }
+.wf-howto { margin: 10px 0 6px; padding-left: 18px; font-size: 12.5px; line-height: 1.6; }
+.wf-topic { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px; }
+.wf-advanced { margin-bottom: 10px; }
+.wf-advanced summary { cursor: pointer; color: var(--text-muted); }
+.wf-fy-row { display: grid; grid-template-columns: 90px 1fr auto; gap: 6px; margin-bottom: 6px; align-items: center; }
+.wf-fy-input { text-align: center; }
