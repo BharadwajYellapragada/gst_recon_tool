@@ -39,6 +39,18 @@ are harmless and nothing reads them. Don't add workflow features here.
   `run_linux.sh` (git-excluded), venv `~/.venvs/gst_recon` (venvs can't live on
   the exFAT SSD).
 
+- **Test build without releasing:** `gh workflow run release.yml --ref master`
+  builds the installer and keeps it as a run artifact for 7 days (no
+  Release). First CI build verified 2026-12-03 (run 47100678239): 42 MB
+  installer, `_internal\web\index.html` + `WebView2Loader.dll` bundled.
+- **Activation keys never expire.** A key is just a signature over the
+  Machine ID, with no date in it, so it lasts until that PC's Machine ID changes
+  (Windows reinstall or new PC). Time-limited keys were offered on
+  2026-12-15 but not built. If added, keep existing lifetime keys valid.
+- **Key log:** `vendor_tools/license_log.csv` (git-excluded, SSD only; it
+  holds customer machine IDs, so it must not go in this public repo). Add a
+  row for every key issued.
+
 ## Session Log — 2026-07-24 continued (v1.1.0 → v1.1.2: post-release fixes)
 
 Same-day follow-up after the v1.1.0 credit/debit note feature shipped, driven by
